@@ -1,44 +1,47 @@
-
 <!doctype html>
 <html lang="vi">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#14243a">
-<title>Smart Sales Assistant 2.4</title>
+<title>Smart Sales Assistant 2.5</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#f3f5f8;color:#182230;font-family:system-ui,Arial}
 .wrap{max-width:900px;margin:auto;padding:14px}
 header{background:#14243a;color:white;padding:22px;border-radius:16px}
-h1{font-size:23px;margin:0 0 5px}
-header p{color:#cbd5e1;font-size:13px}
+header h1{font-size:23px;margin:0 0 6px}
+header p{color:#cbd5e1;font-size:13px;margin:0}
 nav{display:flex;gap:7px;overflow:auto;margin:12px 0}
-button{border:0;border-radius:9px;padding:11px 14px;background:#1d4ed8;color:white;font-weight:650;cursor:pointer}
-nav button{background:#e2e8f0;color:#23324a}
+nav button{background:#e2e8f0;color:#23324a;border-radius:30px;white-space:nowrap}
 nav button.on{background:#1d4ed8;color:white}
 .card{background:white;border:1px solid #e2e8f0;border-radius:14px;padding:15px;margin:12px 0}
 input,textarea{width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:9px;font:inherit;margin:6px 0 12px}
 textarea{min-height:120px}
 label{font-size:13px;font-weight:bold}
-.hidden{display:none}
+button{border:0;border-radius:9px;padding:11px 14px;background:#1d4ed8;color:white;font-weight:650;cursor:pointer}
+button.secondary{background:#475569}
+button.danger{background:#dc2626}
+button.success{background:#15803d}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.row button{flex:1}
 .item{border-top:1px solid #e8edf3;padding:13px 0}
 .small{font-size:12px;color:#64748b}
-.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
-.secondary{background:#475569}
-.danger{background:#dc2626}
-.success{background:#15803d}
+.hidden{display:none}
 .warning{background:#fff7ed;color:#9a3412;padding:10px;border-radius:9px;font-size:13px}
 .langbox{border:1px solid #dbe3ed;border-radius:10px;padding:10px;margin:10px 0}
-.status{font-size:13px;padding:8px;background:#f1f5f9;border-radius:8px}
+.langbox h3{margin:0 0 8px;font-size:15px}
+.preview{width:100%;max-height:260px;object-fit:contain;border-radius:10px;background:#f1f5f9;margin:8px 0}
+.status{font-size:13px;padding:9px;background:#f1f5f9;border-radius:8px}
+.tag{font-size:11px;color:#155e75;background:#cffafe;border-radius:20px;padding:4px 8px}
 </style>
 </head>
 <body>
 <main class="wrap">
 
 <header>
-<h1>Smart Sales Assistant 2.4</h1>
-<p>Tìm nguồn hàng · quản lý bài viết · dịch tiếng Việt sang tiếng Lào</p>
+<h1>Smart Sales Assistant 2.5</h1>
+<p>Tìm nguồn hàng · quản lý bài viết · hình ảnh · dịch tiếng Việt sang tiếng Lào</p>
 </header>
 
 <nav>
@@ -50,7 +53,9 @@ label{font-size:13px;font-weight:bold}
 
 <section id="search" class="card">
 <h2>Tìm kiếm sản phẩm và tin mới</h2>
-<p class="small">Quét các nguồn RSS/Atom đã được thêm vào hệ thống.</p>
+<p class="small">Quét các nguồn RSS/Atom đã thêm vào hệ thống.</p>
+<label>Từ khóa (không bắt buộc)</label>
+<input id="keyword" placeholder="Ví dụ: tai nghe, cáp sạc, đồ gia dụng">
 <button onclick="searchProducts()">Bắt đầu tìm kiếm</button>
 <div id="results"></div>
 </section>
@@ -58,17 +63,17 @@ label{font-size:13px;font-weight:bold}
 <section id="sources" class="card hidden">
 <h2>Quản lý nguồn dữ liệu</h2>
 <label>Tên nguồn</label>
-<input id="sname" placeholder="Tên website">
+<input id="sname" placeholder="Ví dụ: VnExpress">
 <label>Địa chỉ RSS/Atom</label>
-<input id="surl" placeholder="https://example.com/feed.xml">
+<input id="surl" placeholder="https://example.com/rss.xml">
 <button onclick="addSource()">Thêm nguồn</button>
 <div id="sourcesList"></div>
 </section>
 
 <section id="drafts" class="card hidden">
 <h2>Quản lý bài viết</h2>
-<div class="warning">Kiểm tra nội dung trước khi duyệt. Chỉ đăng lên Facebook sau khi đã tích hợp API Facebook.</div>
-<div id="draftList"></div>
+<div class="warning">Kiểm tra nội dung và hình ảnh trước khi duyệt bài.</div>
+<div id="draftList">Đang tải bài viết...</div>
 </section>
 
 <section id="status" class="card hidden">
@@ -79,7 +84,7 @@ label{font-size:13px;font-weight:bold}
 </main>
 
 <script>
-const $=id=>document.getElementById(id);
+const $ = id => document.getElementById(id);
 
 async function api(path,options={}){
  const response=await fetch(path,{
@@ -94,8 +99,8 @@ async function api(path,options={}){
 
 function esc(value){
  return String(value??'').replace(/[&<>"']/g,c=>({
- '&':'&amp;','<':'&lt;','>':'&gt;',
- '"':'&quot;',"'":'&#39;'
+  '&':'&amp;','<':'&lt;','>':'&gt;',
+  '"':'&quot;',"'":'&#39;'
  }[c]));
 }
 
@@ -109,26 +114,38 @@ document.querySelectorAll('nav button').forEach(button=>{
  };
 });
 
+function imagePreview(url,id){
+ if(!url)return '';
+ return `<img class="preview" id="preview-${id}" src="${esc(url)}"
+ onerror="this.style.display='none'" alt="Ảnh bài viết">`;
+}
+
+function updatePreview(id){
+ const url=$(`image-${id}`).value.trim();
+ const box=$(`preview-box-${id}`);
+ box.innerHTML=imagePreview(url,id);
+}
+
+function clearImage(id){
+ $(`image-${id}`).value='';
+ $(`preview-box-${id}`).innerHTML='';
+}
+
 async function searchProducts(){
- $('results').innerHTML='Đang quét nguồn dữ liệu...';
+ $('results').innerHTML='<p class="status">Đang quét nguồn dữ liệu...</p>';
  try{
-  const data=await api('/api/search',{method:'POST'});
+  const data=await api('/api/search',{
+   method:'POST',
+   body:JSON.stringify({keyword:$('keyword').value})
+  });
   $('results').innerHTML=`
    <p class="status">Đã quét xong. Bài viết mới: <b>${Number(data.new_drafts)||0}</b></p>
    <p>${esc(data.message||'Hoàn thành')}</p>
-   <button onclick="loadDrafts()">Xem các bài viết tìm được</button>`;
+   <button onclick="loadDrafts()">Xem bài viết</button>`;
   await refresh();
  }catch(e){
   $('results').textContent=e.message;
  }
-}
-
-async function loadDrafts(){
- try{
-  const drafts=await api('/api/drafts');
-  renderDrafts(drafts);
-  document.querySelector('[data-tab="drafts"]').click();
- }catch(e){alert(e.message)}
 }
 
 async function addSource(){
@@ -154,6 +171,64 @@ async function toggleSource(id){
  }catch(e){alert(e.message)}
 }
 
+async function loadDrafts(){
+ try{
+  const drafts=await api('/api/drafts');
+  renderDrafts(drafts);
+  document.querySelector('[data-tab="drafts"]').click();
+ }catch(e){alert(e.message)}
+}
+
+function renderDrafts(drafts){
+ $('draftList').innerHTML=drafts.map(d=>{
+  const id=Number(d.id);
+  return `
+  <div class="item">
+   <p><b>Bài viết #${id}</b></p>
+   <p class="small">Nguồn: ${esc(d.source_name)}
+   · Trạng thái: ${esc(d.status)}</p>
+
+   <label>Tiêu đề</label>
+   <input id="title-${id}" value="${esc(d.title)}">
+
+   <div class="langbox">
+    <h3>Hình ảnh bài viết</h3>
+    ${d.image_url?'<p class="small">Ảnh được lấy từ nguồn RSS (nếu nguồn cung cấp).</p>':''}
+    <div id="preview-box-${id}">
+     ${imagePreview(d.image_url,id)}
+    </div>
+    <label>Đường dẫn ảnh</label>
+    <input id="image-${id}" value="${esc(d.image_url||'')}"
+    placeholder="https://example.com/image.jpg"
+    oninput="updatePreview(${id})">
+    <div class="row">
+     <button class="secondary" onclick="updatePreview(${id})">Xem ảnh</button>
+     <button class="danger" onclick="clearImage(${id})">Bỏ ảnh</button>
+    </div>
+   </div>
+
+   <div class="langbox">
+    <h3>Nội dung tiếng Việt</h3>
+    <textarea id="vi-${id}">${esc(d.content)}</textarea>
+   </div>
+
+   <div class="langbox">
+    <h3>ພາສາລາວ - Tiếng Lào</h3>
+    <textarea id="lo-${id}">${esc(d.lao_content||'')}</textarea>
+    <button class="secondary" onclick="translateDraft(${id})">Dịch sang tiếng Lào</button>
+   </div>
+
+   <div class="row">
+    <button onclick="saveDraft(${id})">Lưu chỉnh sửa</button>
+    <button class="success" onclick="changeStatus(${id},'approved')">Duyệt bài</button>
+    <button class="secondary" onclick="changeStatus(${id},'pending')">Chờ duyệt</button>
+    <button class="danger" onclick="changeStatus(${id},'rejected')">Từ chối</button>
+    <button class="danger" onclick="deleteDraft(${id})">Xóa</button>
+   </div>
+  </div>`;
+ }).join('')||'<p>Chưa có bài viết nào.</p>';
+}
+
 async function saveDraft(id){
  try{
   await api(`/api/drafts/${id}`,{
@@ -161,10 +236,11 @@ async function saveDraft(id){
    body:JSON.stringify({
     title:$(`title-${id}`).value,
     content:$(`vi-${id}`).value,
-    lao_content:$(`lo-${id}`).value
+    lao_content:$(`lo-${id}`).value,
+    image_url:$(`image-${id}`).value.trim()
    })
   });
-  alert('Đã lưu nội dung');
+  alert('Đã lưu nội dung và hình ảnh');
   refresh();
  }catch(e){alert(e.message)}
 }
@@ -207,39 +283,6 @@ async function deleteDraft(id){
  }catch(e){alert(e.message)}
 }
 
-function renderDrafts(drafts){
- $('draftList').innerHTML=drafts.map(d=>{
-  return `
-  <div class="item">
-   <p><b>Bài viết #${Number(d.id)}</b></p>
-   <p class="small">Nguồn: ${esc(d.source_name)}
-   · Trạng thái: ${esc(d.status)}</p>
-
-   <label>Tiêu đề</label>
-   <input id="title-${d.id}" value="${esc(d.title)}">
-
-   <div class="langbox">
-    <h3>Nội dung tiếng Việt</h3>
-    <textarea id="vi-${d.id}">${esc(d.content)}</textarea>
-   </div>
-
-   <div class="langbox">
-    <h3>ພາສາລາວ - Tiếng Lào</h3>
-    <textarea id="lo-${d.id}">${esc(d.lao_content)}</textarea>
-    <button class="secondary" onclick="translateDraft(${Number(d.id)})">Dịch sang tiếng Lào</button>
-   </div>
-
-   <div class="row">
-    <button onclick="saveDraft(${Number(d.id)})">Lưu chỉnh sửa</button>
-    <button class="success" onclick="changeStatus(${Number(d.id)},'approved')">Duyệt bài</button>
-    <button class="secondary" onclick="changeStatus(${Number(d.id)},'pending')">Chờ duyệt</button>
-    <button class="danger" onclick="changeStatus(${Number(d.id)},'rejected')">Từ chối</button>
-    <button class="danger" onclick="deleteDraft(${Number(d.id)})">Xóa</button>
-   </div>
-  </div>`;
- }).join('')||'<p>Chưa có bài viết nào.</p>';
-}
-
 async function refresh(){
  try{
   const [sources,drafts,status]=await Promise.all([
@@ -263,9 +306,9 @@ async function refresh(){
   renderDrafts(drafts);
 
   $('statusText').innerHTML=`
-   <p>Ứng dụng: <b>${esc(status.app)}</b></p>
-   <p>Trạng thái: <b>${esc(status.status)}</b></p>
-   <p>Tổng bài viết: <b>${Number(status.total_drafts)||0}</b></p>
+   <p>Ứng dụng: <b>${esc(status.app||'Smart Sales Assistant')}</b></p>
+   <p>Trạng thái: <b>${esc(status.status||'Đang hoạt động')}</b></p>
+   <p>Tổng bài viết: <b>${Number(status.total_drafts)||drafts.length}</b></p>
    <p>Bài chờ duyệt: <b>${Number(status.pending_drafts)||0}</b></p>
    <p>Bài đã duyệt: <b>${Number(status.approved_drafts)||0}</b></p>
    <p>Tự động chạy nền:
