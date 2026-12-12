@@ -1,441 +1,723 @@
 Python
-
 import os
+import re
 import sqlite3
 import hashlib
-import re
-import html
-import requests
-import feedparser
-
+import logging
 from datetime import datetime, timezone
-from urllib.parse import urlparse, quote
+from urllib.parse import urlparse
+
+import feedparser
+import requests
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, HttpUrl
 from apscheduler.schedulers.background import BackgroundScheduler
 
+# =========================
+# CẤU HÌNH
+# =========================
+
 DB = os.getenv("SSA_DB", "smart_sales.db")
-POLL_MINUTES = int(os.getenv("POLL_MINUTES", "30"))
+APP_NAME = "Smart Sales Assistant"
+RSS_INTERVAL = int(os.getenv("RSS_INTERVAL", "1800"))
 
-app = FastAPI(title="Smart Sales Assistant")
-app.mount("/static", StaticFiles(directory="static"), name="static")
+RSS_SOURCES = [
+    {
+        "name": "Google News - Công nghệ",
+        "url": "https://news.google.com/rss/search?q=điện+tử+đồ+gia+dụng&hl=vi&gl=VN&ceid=VN:vi"
+    },
+    {
+        "name": "Google News - Hàng tiêu dùng",
+        "url": "https://news.google.com/rss/search?q=hàng+tiêu+dùng+giá+rẻ&hl=vi&gl=VN&ceid=VN:vi"
+    }
+]
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+app = FastAPI(title=APP_NAME)
+scheduler = BackgroundScheduler(timezone="UTC")
 
 
-def db():
-    con = sqlite3.connect(DB)
-    con.row_factory = sqlite3.Row
-    return con
+# =========================
+# CƠ SỞ DỮ LIỆU
+# =========================
+
+def get_db():
+    conn = sqlite3.connect(DB)
+    conn.row_factory = sqlite3.Row
+    return conn
 
 
 def init_db():
-    with db() as c:
-        c.executescript("""
-        CREATE TABLE IF NOT EXISTS sources(
-          id INTEGER PRIMARY KEY,
-          name TEXT NOT NULL,
-          url TEXT NOT NULL UNIQUE,
-          kind TEXT NOT NULL DEFAULT 'rss',
-          active INTEGER NOT NULL DEFAULT 1,
-          last_checked TEXT
-        );
+    conn = get_db()
+    cur = conn.cursor()
 
-        CREATE TABLE IF NOT EXISTS products(
-          id INTEGER PRIMARY KEY,
-          source_id INTEGER,
-          title TEXT NOT NULL,
-          url TEXT,
-          summary TEXT,
-          published TEXT,
-          fingerprint TEXT UNIQUE,
-          created_at TEXT NOT NULL
-        );
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS drafts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT,
+            content TEXT,
+            lao_content TEXT DEFAULT '',
+            source_url TEXT DEFAULT '',
+            source_name TEXT DEFAULT '',
+            status TEXT DEFAULT 'pending',
+            translation_status TEXT DEFAULT 'not_translated',
+            created_at TEXT,
+            updated_at TEXT
+        )
+    """)
 
-        CREATE TABLE IF NOT EXISTS drafts(
-          id INTEGER PRIMARY KEY,
-          product_id INTEGER,
-          content TEXT NOT NULL,
-          status TEXT NOT NULL DEFAULT 'draft',
-          created_at TEXT NOT NULL
-        );
-        """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS sources (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            url TEXT NOT NULL UNIQUE,
+            active INTEGER DEFAULT 1,
+            created_at TEXT
+        )
+    """)
 
-        columns = {
-            row["name"]
-            for row in c.execute("PRAGMA table_info(drafts)")
-        }
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS products (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            description TEXT DEFAULT '',
+            price TEXT DEFAULT '',
+            url TEXT DEFAULT '',
+            created_at TEXT
+        )
+    """)
 
-        if "lao_content" not in columns:
-            c.execute("ALTER TABLE drafts ADD COLUMN lao_content TEXT DEFAULT ''")
+    # Bổ sung cột nếu cơ sở dữ liệu cũ chưa có
+    columns = [
+        row["name"]
+        for row in cur.execute("PRAGMA table_info(drafts)").fetchall()
+    ]
 
-        if "translation_status" not in columns:
-            c.execute("ALTER TABLE drafts ADD COLUMN translation_status TEXT DEFAULT 'not_requested'")
+    if "lao_content" not in columns:
+        cur.execute(
+            "ALTER TABLE drafts ADD COLUMN lao_content TEXT DEFAULT ''"
+        )
+
+    if "translation_status" not in columns:
+        cur.execute(
+            "ALTER TABLE drafts ADD COLUMN translation_status TEXT DEFAULT 'not_translated'"
+        )
+
+    if "status" not in columns:
+        cur.execute(
+            "ALTER TABLE drafts ADD COLUMN status TEXT DEFAULT 'pending'"
+        )
+
+    if "updated_at" not in columns:
+        cur.execute(
+            "ALTER TABLE drafts ADD COLUMN updated_at TEXT"
+        )
+
+    for source in RSS_SOURCES:
+        cur.execute("""
+            INSERT OR IGNORE INTO sources
+            (name, url, active, created_at)
+            VALUES (?, ?, 1, ?)
+        """, (
+            source["name"],
+            source["url"],
+            datetime.now(timezone.utc).isoformat()
+        ))
+
+    conn.commit()
+    conn.close()
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+# =========================
+# DỊCH TIẾNG VIỆT SANG LÀO
+# =========================
+
+def translate_vi_to_lao(text):
+    if not text or not text.strip():
+        raise ValueError("Nội dung cần dịch đang trống.")
+
+    url = "https://api.mymemory.translated.net/get"
+
+    response = requests.get(
+        url,
+        params={
+            "q": text[:4500],
+            "langpair": "vi|lo"
+        },
+        timeout=20
+    )
+
+    response.raise_for_status()
+    data = response.json()
+
+    translated = data.get("responseData", {}).get("translatedText", "")
+
+    if not translated:
+        raise ValueError("Không nhận được kết quả dịch.")
+
+    return translated
+
+
+# =========================
+# TÌM KIẾM TIN TỨC TỰ ĐỘNG
+# =========================
+
+def create_draft(title, content, source_url, source_name):
+    conn = get_db()
+    cur = conn.cursor()
+
+    digest = hashlib.sha256(
+        (source_url or title).encode("utf-8")
+    ).hexdigest()
+
+    exists = cur.execute(
+        "SELECT id FROM drafts WHERE source_url = ?",
+        (digest,)
+    ).fetchone()
+
+    if exists:
+        conn.close()
+        return False
+
+    cur.execute("""
+        INSERT INTO drafts
+        (title, content, source_url, source_name,
+         status, translation_status, created_at, updated_at)
+        VALUES (?, ?, ?, ?, 'pending', 'not_translated', ?, ?)
+    """, (
+        title,
+        content,
+        digest,
+        source_name,
+        now(),
+        now()
+    ))
+
+    conn.commit()
+    conn.close()
+    return True
+
+
+def fetch_rss():
+    conn = get_db()
+    sources = conn.execute(
+        "SELECT * FROM sources WHERE active = 1"
+    ).fetchall()
+    conn.close()
+
+    total = 0
+
+    for source in sources:
+        try:
+            feed = feedparser.parse(source["url"])
+
+            for entry in feed.entries[:20]:
+                title = entry.get("title", "").strip()
+                link = entry.get("link", "").strip()
+                summary = entry.get("summary", "").strip()
+
+                summary = re.sub(
+                    r"<[^>]+>", " ", summary
+                )
+                summary = re.sub(r"\s+", " ", summary).strip()
+
+                if not title or not link:
+                    continue
+
+                content = (
+                    title + "\n\n" + summary +
+                    "\n\nNguồn tham khảo: " + link
+                )
+
+                if create_draft(
+                    title,
+                    content,
+                    link,
+                    source["name"]
+                ):
+                    total += 1
+
+        except Exception as exc:
+            logger.exception(
+                "Lỗi đọc nguồn %s: %s",
+                source["name"],
+                exc
+            )
+
+    return total
+
+
+# =========================
+# DỮ LIỆU ĐẦU VÀO
+# =========================
+
+class DraftIn(BaseModel):
+    title: str
+    content: str
+    source_url: str = ""
+    source_name: str = "Người dùng"
+    translate_to_lao: bool = False
+
+
+class DraftUpdate(BaseModel):
+    title: str | None = None
+    content: str | None = None
+    lao_content: str | None = None
+    status: str | None = None
 
 
 class SourceIn(BaseModel):
     name: str
     url: HttpUrl
-    kind: str = "rss"
 
 
-class SearchIn(BaseModel):
-    keyword: str = ""
+class ProductIn(BaseModel):
+    name: str
+    description: str = ""
+    price: str = ""
+    url: str = ""
 
 
-class DraftIn(BaseModel):
-    product_id: int
-    tone: str = "Tự nhiên, gần gũi"
-    translate_to_lao: bool = False
-
-
-class DraftUpdate(BaseModel):
-    content: str
-    lao_content: str = ""
-
-
-class TranslateIn(BaseModel):
-    text: str
-
-
-def safe_text(s):
-    return html.unescape(
-        re.sub(r"<[^>]+>", " ", str(s or ""))
-    ).strip()
-
-
-def translate_vi_to_lao(text):
-    if not text.strip():
-        return ""
-
-    url = "https://api.mymemory.translated.net/get"
-
-    chunks = []
-    current = ""
-
-    for paragraph in text.splitlines():
-        if len((current + "\n" + paragraph).encode("utf-8")) > 400:
-            if current:
-                chunks.append(current)
-            current = paragraph
-        else:
-            current = (current + "\n" + paragraph).strip()
-
-    if current:
-        chunks.append(current)
-
-    translated = []
-
-    for chunk in chunks:
-        response = requests.get(
-            url,
-            params={
-                "q": chunk,
-                "langpair": "vi|lo"
-            },
-            timeout=20
-        )
-        response.raise_for_status()
-
-        data = response.json()
-        result = data.get("responseData", {}).get("translatedText", "")
-
-        if not result:
-            raise ValueError("Không nhận được kết quả dịch")
-
-        translated.append(html.unescape(result))
-
-    return "\n".join(translated)
-
-
-def poll_source(source):
-    parsed = feedparser.parse(source["url"])
-
-    if parsed.bozo and not parsed.entries:
-        return 0, "Không đọc được nguồn RSS/Atom"
-
-    count = 0
-
-    with db() as c:
-        for e in parsed.entries[:100]:
-            title = safe_text(e.get("title"))
-            link = e.get("link", "")
-            summary = safe_text(
-                e.get("summary") or e.get("description") or ""
-            )
-            published = e.get("published") or e.get("updated") or ""
-
-            if not title:
-                continue
-
-            fp = hashlib.sha256(
-                (title.lower().strip() + "|" + link).encode()
-            ).hexdigest()
-
-            try:
-                c.execute("""
-                    INSERT INTO products(
-                        source_id, title, url, summary,
-                        published, fingerprint, created_at
-                    )
-                    VALUES(?,?,?,?,?,?,?)
-                """, (
-                    source["id"],
-                    title,
-                    link,
-                    summary[:5000],
-                    published,
-                    fp,
-                    datetime.now(timezone.utc).isoformat()
-                ))
-                count += 1
-
-            except sqlite3.IntegrityError:
-                pass
-
-        c.execute(
-            "UPDATE sources SET last_checked=? WHERE id=?",
-            (datetime.now(timezone.utc).isoformat(), source["id"])
-        )
-
-    return count, None
-
-
-def poll_all():
-    with db() as c:
-        sources = c.execute(
-            "SELECT * FROM sources WHERE active=1"
-        ).fetchall()
-
-    for source in sources:
-        try:
-            poll_source(dict(source))
-        except Exception:
-            pass
-
-
-@app.on_event("startup")
-def startup():
-    init_db()
-
-    scheduler = BackgroundScheduler(daemon=True)
-    scheduler.add_job(
-        poll_all,
-        "interval",
-        minutes=POLL_MINUTES,
-        id="rss_poll",
-        replace_existing=True
-    )
-    scheduler.start()
-    app.state.scheduler = scheduler
-
+# =========================
+# TRANG CHỦ
+# =========================
 
 @app.get("/")
 def home():
     return FileResponse("static/index.html")
 
 
+@app.get("/health")
+def health():
+    return {
+        "status": "ok",
+        "app": APP_NAME,
+        "time": now()
+    }
+
+
+# =========================
+# TRẠNG THÁI ỨNG DỤNG
+# =========================
+
 @app.get("/api/status")
 def status():
-    with db() as c:
-        return {
-            "sources": c.execute(
-                "SELECT COUNT(*) n FROM sources"
-            ).fetchone()["n"],
-            "products": c.execute(
-                "SELECT COUNT(*) n FROM products"
-            ).fetchone()["n"],
-            "drafts": c.execute(
-                "SELECT COUNT(*) n FROM drafts"
-            ).fetchone()["n"],
-            "poll_minutes": POLL_MINUTES,
-            "facebook": "Chưa kết nối API Meta",
-            "translation": "Hỗ trợ dịch tiếng Việt sang tiếng Lào",
-            "marketplaces": "Chỉ nhận RSS/feed hoặc API hợp lệ"
-        }
+    conn = get_db()
 
+    total = conn.execute(
+        "SELECT COUNT(*) FROM drafts"
+    ).fetchone()[0]
 
-@app.get("/api/sources")
-def sources():
-    with db() as c:
-        return [
-            dict(x) for x in c.execute(
-                "SELECT * FROM sources ORDER BY id DESC"
-            )
-        ]
+    pending = conn.execute(
+        "SELECT COUNT(*) FROM drafts WHERE status = 'pending'"
+    ).fetchone()[0]
 
+    approved = conn.execute(
+        "SELECT COUNT(*) FROM drafts WHERE status = 'approved'"
+    ).fetchone()[0]
 
-@app.post("/api/sources")
-def add_source(data: SourceIn):
-    url = str(data.url)
-
-    if urlparse(url).scheme not in ("http", "https"):
-        raise HTTPException(400, "Chỉ chấp nhận URL HTTP/HTTPS")
-
-    with db() as c:
-        try:
-            cur = c.execute(
-                "INSERT INTO sources(name,url,kind) VALUES(?,?,?)",
-                (data.name.strip(), url, data.kind)
-            )
-        except sqlite3.IntegrityError:
-            raise HTTPException(409, "Nguồn này đã được thêm")
-
-        sid = cur.lastrowid
-        source = dict(
-            c.execute(
-                "SELECT * FROM sources WHERE id=?",
-                (sid,)
-            ).fetchone()
-        )
-
-    count, error = poll_source(source)
+    conn.close()
 
     return {
-        "source": source,
-        "new_items": count,
-        "warning": error
+        "app": APP_NAME,
+        "status": "running",
+        "total_drafts": total,
+        "pending_drafts": pending,
+        "approved_drafts": approved,
+        "scheduler_running": scheduler.running
     }
 
 
-@app.post("/api/search")
-def search(data: SearchIn):
-    poll_all()
-    keyword = data.keyword.strip().lower()
+# =========================
+# QUẢN LÝ BÀI VIẾT
+# =========================
 
-    with db() as c:
-        rows = c.execute("""
-            SELECT p.*, s.name source_name
-            FROM products p
-            LEFT JOIN sources s ON p.source_id=s.id
-            ORDER BY p.id DESC LIMIT 300
-        """).fetchall()
+@app.get("/api/drafts")
+def get_drafts():
+    conn = get_db()
 
-    results = [
-        dict(row) for row in rows
-        if not keyword or keyword in (
-            row["title"] + " " + (row["summary"] or "")
-        ).lower()
-    ]
+    rows = conn.execute("""
+        SELECT * FROM drafts
+        ORDER BY id DESC
+    """).fetchall()
 
-    return {
-        "count": len(results),
-        "items": results[:150]
-    }
+    conn.close()
 
-
-@app.get("/api/products")
-def products():
-    with db() as c:
-        return [
-            dict(row) for row in c.execute("""
-                SELECT p.*, s.name source_name
-                FROM products p
-                LEFT JOIN sources s ON p.source_id=s.id
-                ORDER BY p.id DESC LIMIT 300
-            """)
-        ]
-
-
-@app.post("/api/translate")
-def translate(data: TranslateIn):
-    try:
-        result = translate_vi_to_lao(data.text)
-        return {
-            "success": True,
-            "translated_text": result
-        }
-    except Exception as e:
-        raise HTTPException(
-            502,
-            "Dịch thất bại. Vui lòng thử lại: " + str(e)
-        )
+    return [dict(row) for row in rows]
 
 
 @app.post("/api/drafts")
-def create_draft(data: DraftIn):
-    with db() as c:
-        product = c.execute(
-            "SELECT * FROM products WHERE id=?",
-            (data.product_id,)
-        ).fetchone()
+def add_draft(data: DraftIn):
+    lao_content = ""
+    translation_status = "not_translated"
 
-        if not product:
-            raise HTTPException(404, "Không tìm thấy sản phẩm")
+    if data.translate_to_lao:
+        try:
+            lao_content = translate_vi_to_lao(data.content)
+            translation_status = "translated"
+        except Exception as exc:
+            translation_status = "translation_failed"
+            logger.warning("Lỗi dịch: %s", exc)
 
-        title = product["title"]
-        summary = product["summary"] or ""
+    conn = get_db()
+    cur = conn.cursor()
 
-        content = (
-            f"{title}\n\n"
-            f"{summary[:900]}\n\n"
-            "Bạn quan tâm sản phẩm này? Nhắn tin để hỏi thêm "
-            "thông tin, giá bán và tình trạng hàng.\n\n"
-            "#dientu #phukien #hangthanhly"
-        )
+    cur.execute("""
+        INSERT INTO drafts
+        (title, content, lao_content, source_url, source_name,
+         status, translation_status, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)
+    """, (
+        data.title,
+        data.content,
+        lao_content,
+        data.source_url,
+        data.source_name,
+        translation_status,
+        now(),
+        now()
+    ))
 
-        lao_content = ""
-        translation_status = "not_requested"
+    draft_id = cur.lastrowid
+    conn.commit()
+    conn.close()
 
-        if data.translate_to_lao:
-            try:
-                lao_content = translate_vi_to_lao(content)
-                translation_status = "success"
-            except Exception:
-                translation_status = "failed"
-
-        cur = c.execute("""
-            INSERT INTO drafts(
-                product_id, content, created_at,
-                lao_content, translation_status
-            )
-            VALUES(?,?,?,?,?)
-        """, (
-            data.product_id,
-            content,
-            datetime.now(timezone.utc).isoformat(),
-            lao_content,
-            translation_status
-        ))
-
-        return {
-            "id": cur.lastrowid,
-            "content": content,
-            "lao_content": lao_content,
-            "translation_status": translation_status,
-            "status": "draft"
-        }
-
-
-@app.get("/api/drafts")
-def drafts():
-    with db() as c:
-        return [
-            dict(row) for row in c.execute(
-                "SELECT * FROM drafts ORDER BY id DESC LIMIT 100"
-            )
-        ]
+    return {
+        "success": True,
+        "id": draft_id,
+        "translation_status": translation_status
+    }
 
 
 @app.put("/api/drafts/{draft_id}")
 def update_draft(draft_id: int, data: DraftUpdate):
-    with db() as c:
-        cur = c.execute("""
-            UPDATE drafts
-            SET content=?, lao_content=?
-            WHERE id=?
+    conn = get_db()
+
+    existing = conn.execute(
+        "SELECT * FROM drafts WHERE id = ?",
+        (draft_id,)
+    ).fetchone()
+
+    if not existing:
+        conn.close()
+        raise HTTPException(
+            status_code=404,
+            detail="Không tìm thấy bài viết"
+        )
+
+    title = (
+        data.title
+        if data.title is not None
+        else existing["title"]
+    )
+
+    content = (
+        data.content
+        if data.content is not None
+        else existing["content"]
+    )
+
+    lao_content = (
+        data.lao_content
+        if data.lao_content is not None
+        else existing["lao_content"]
+    )
+
+    status_value = (
+        data.status
+        if data.status is not None
+        else existing["status"]
+    )
+
+    if status_value not in ["pending", "approved", "rejected"]:
+        conn.close()
+        raise HTTPException(
+            status_code=400,
+            detail="Trạng thái không hợp lệ"
+        )
+
+    translation_status = existing["translation_status"]
+
+    if data.lao_content is not None:
+        translation_status = "translated"
+
+    conn.execute("""
+        UPDATE drafts
+        SET title = ?, content = ?, lao_content = ?,
+            status = ?, translation_status = ?, updated_at = ?
+        WHERE id = ?
+    """, (
+        title,
+        content,
+        lao_content,
+        status_value,
+        translation_status,
+        now(),
+        draft_id
+    ))
+
+    conn.commit()
+    conn.close()
+
+    return {"success": True, "id": draft_id}
+
+
+@app.delete("/api/drafts/{draft_id}")
+def delete_draft(draft_id: int):
+    conn = get_db()
+
+    cur = conn.execute(
+        "DELETE FROM drafts WHERE id = ?",
+        (draft_id,)
+    )
+
+    conn.commit()
+    conn.close()
+
+    if cur.rowcount == 0:
+        raise HTTPException(
+            status_code=404,
+            detail="Không tìm thấy bài viết"
+        )
+
+    return {"success": True}
+
+
+# =========================
+# DỊCH BÀI VIẾT
+# =========================
+
+@app.post("/api/translate")
+def translate_api(data: dict):
+    content = str(data.get("content", "")).strip()
+
+    if not content:
+        raise HTTPException(
+            status_code=400,
+            detail="Nội dung cần dịch đang trống"
+        )
+
+    try:
+        translated = translate_vi_to_lao(content)
+        return {
+            "success": True,
+            "translated_text": translated
+        }
+
+    except Exception as exc:
+        logger.exception("Lỗi dịch")
+        raise HTTPException(
+            status_code=502,
+            detail="Không thể dịch lúc này. Vui lòng thử lại."
+        )
+
+
+# =========================
+# QUẢN LÝ NGUỒN TÌM KIẾM
+# =========================
+
+@app.get("/api/sources")
+def get_sources():
+    conn = get_db()
+
+    rows = conn.execute(
+        "SELECT * FROM sources ORDER BY id DESC"
+    ).fetchall()
+
+    conn.close()
+
+    return [dict(row) for row in rows]
+
+
+@app.post("/api/sources")
+def add_source(data: SourceIn):
+    conn = get_db()
+
+    try:
+        conn.execute("""
+            INSERT INTO sources
+            (name, url, active, created_at)
+            VALUES (?, ?, 1, ?)
         """, (
-            data.content,
-            data.lao_content,
-            draft_id
+            data.name,
+            str(data.url),
+            now()
         ))
 
-        if cur.rowcount == 0:
-            raise HTTPException(404, "Không tìm thấy bài viết")
+        conn.commit()
 
-    return {"success": True, "message": "Đã lưu bài viết"}
+    except sqlite3.IntegrityError:
+        conn.close()
+        raise HTTPException(
+            status_code=400,
+            detail="Nguồn này đã tồn tại"
+        )
+
+    conn.close()
+    return {"success": True}
 
 
-@app.get("/health")
-def health():
-    return {"ok": True}
+@app.post("/api/sources/{source_id}/toggle")
+def toggle_source(source_id: int):
+    conn = get_db()
+
+    source = conn.execute(
+        "SELECT * FROM sources WHERE id = ?",
+        (source_id,)
+    ).fetchone()
+
+    if not source:
+        conn.close()
+        raise HTTPException(
+            status_code=404,
+            detail="Không tìm thấy nguồn"
+        )
+
+    new_value = 0 if source["active"] else 1
+
+    conn.execute(
+        "UPDATE sources SET active = ? WHERE id = ?",
+        (new_value, source_id)
+    )
+
+    conn.commit()
+    conn.close()
+
+    return {
+        "success": True,
+        "active": bool(new_value)
+    }
+
+
+@app.post("/api/search")
+def search_now():
+    total = fetch_rss()
+
+    return {
+        "success": True,
+        "new_drafts": total,
+        "message": "Đã hoàn thành tìm kiếm nguồn tin"
+    }
+
+
+# =========================
+# QUẢN LÝ SẢN PHẨM
+# =========================
+
+@app.get("/api/products")
+def get_products():
+    conn = get_db()
+
+    rows = conn.execute(
+        "SELECT * FROM products ORDER BY id DESC"
+    ).fetchall()
+
+    conn.close()
+
+    return [dict(row) for row in rows]
+
+
+@app.post("/api/products")
+def add_product(data: ProductIn):
+    conn = get_db()
+
+    cur = conn.execute("""
+        INSERT INTO products
+        (name, description, price, url, created_at)
+        VALUES (?, ?, ?, ?, ?)
+    """, (
+        data.name,
+        data.description,
+        data.price,
+        data.url,
+        now()
+    ))
+
+    product_id = cur.lastrowid
+
+    conn.commit()
+    conn.close()
+
+    return {
+        "success": True,
+        "id": product_id
+    }
+
+
+@app.delete("/api/products/{product_id}")
+def delete_product(product_id: int):
+    conn = get_db()
+
+    cur = conn.execute(
+        "DELETE FROM products WHERE id = ?",
+        (product_id,)
+    )
+
+    conn.commit()
+    conn.close()
+
+    if cur.rowcount == 0:
+        raise HTTPException(
+            status_code=404,
+            detail="Không tìm thấy sản phẩm"
+        )
+
+    return {"success": True}
+
+
+# =========================
+# TỰ ĐỘNG CHẠY NỀN
+# =========================
+
+def scheduled_search():
+    try:
+        total = fetch_rss()
+        logger.info(
+            "Tìm kiếm tự động hoàn tất. Bài mới: %s",
+            total
+        )
+    except Exception:
+        logger.exception("Lỗi tìm kiếm tự động")
+
+
+@app.on_event("startup")
+def startup():
+    init_db()
+
+    if not scheduler.running:
+        scheduler.add_job(
+            scheduled_search,
+            "interval",
+            seconds=RSS_INTERVAL,
+            id="rss_search",
+            replace_existing=True
+        )
+
+        scheduler.start()
+
+    logger.info("%s đã khởi động", APP_NAME)
+
+
+@app.on_event("shutdown")
+def shutdown():
+    if scheduler.running:
+        scheduler.shutdown(wait=False)
+
+
+# =========================
+# GIAO DIỆN TĨNH
+# =========================
+
+app.mount(
+    "/static",
+    StaticFiles(directory="static"),
+    name="static"
+)
