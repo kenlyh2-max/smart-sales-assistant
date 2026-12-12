@@ -1,80 +1,73 @@
+
 <!doctype html>
 <html lang="vi">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#14243a">
-<title>Smart Sales Assistant 2.3</title>
+<title>Smart Sales Assistant 2.4</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#f3f5f8;color:#182230;font-family:system-ui,Arial}
-.wrap{max-width:850px;margin:auto;padding:14px}
-header{background:#14243a;color:#fff;padding:22px;border-radius:17px}
+.wrap{max-width:900px;margin:auto;padding:14px}
+header{background:#14243a;color:white;padding:22px;border-radius:16px}
 h1{font-size:23px;margin:0 0 5px}
-header p,.muted{color:#64748b;font-size:13px}
-header p{color:#cbd5e1}
+header p{color:#cbd5e1;font-size:13px}
 nav{display:flex;gap:7px;overflow:auto;margin:12px 0}
-nav button,.btn{border:0;border-radius:10px;padding:11px 14px;background:#1d4ed8;color:#fff;font-weight:650;white-space:nowrap;cursor:pointer}
-nav button{border-radius:30px;background:#e2e8f0;color:#23324a}
-nav button.on{background:#1d4ed8;color:#fff}
-.btn.secondary{background:#475569}
-.card{background:#fff;border:1px solid #e2e8f0;border-radius:15px;padding:15px;margin:12px 0}
-input,select,textarea{width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:10px;font:inherit;margin:6px 0 12px}
-textarea{min-height:130px;resize:vertical}
-label{font-size:13px;font-weight:700}
-.row{display:flex;gap:8px;flex-wrap:wrap}
-.row>*{flex:1;min-width:130px}
-.item{border-top:1px solid #e8edf3;padding:12px 0}
-.item a{overflow-wrap:anywhere}
+button{border:0;border-radius:9px;padding:11px 14px;background:#1d4ed8;color:white;font-weight:650;cursor:pointer}
+nav button{background:#e2e8f0;color:#23324a}
+nav button.on{background:#1d4ed8;color:white}
+.card{background:white;border:1px solid #e2e8f0;border-radius:14px;padding:15px;margin:12px 0}
+input,textarea{width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:9px;font:inherit;margin:6px 0 12px}
+textarea{min-height:120px}
+label{font-size:13px;font-weight:bold}
 .hidden{display:none}
-.tag{font-size:11px;color:#155e75;background:#cffafe;border-radius:20px;padding:4px 8px}
-.warning{background:#fff7ed;padding:10px;border-radius:10px;color:#9a3412;font-size:13px}
+.item{border-top:1px solid #e8edf3;padding:13px 0}
 .small{font-size:12px;color:#64748b}
-.switchline{display:flex;align-items:center;gap:10px;padding:12px;background:#f1f5f9;border-radius:12px;margin:10px 0}
-.switchline input{width:22px;height:22px;margin:0}
-.langbox{border:1px solid #dbe3ed;border-radius:12px;padding:12px;margin:10px 0}
-.langbox h3{margin:0 0 8px;font-size:15px}
-.langbox textarea{margin-bottom:5px}
-.status-ok{color:#166534}.status-bad{color:#b91c1c}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.secondary{background:#475569}
+.danger{background:#dc2626}
+.success{background:#15803d}
+.warning{background:#fff7ed;color:#9a3412;padding:10px;border-radius:9px;font-size:13px}
+.langbox{border:1px solid #dbe3ed;border-radius:10px;padding:10px;margin:10px 0}
+.status{font-size:13px;padding:8px;background:#f1f5f9;border-radius:8px}
 </style>
 </head>
 <body>
 <main class="wrap">
+
 <header>
-<h1>Smart Sales Assistant 2.3</h1>
-<p>Tìm nguồn sản phẩm · tạo bài bán hàng · dịch Việt sang Lào</p>
+<h1>Smart Sales Assistant 2.4</h1>
+<p>Tìm nguồn hàng · quản lý bài viết · dịch tiếng Việt sang tiếng Lào</p>
 </header>
 
 <nav>
-<button class="on" data-tab="search">Tìm sản phẩm</button>
-<button data-tab="sources">Nguồn hàng</button>
+<button class="on" data-tab="search">Tìm kiếm</button>
+<button data-tab="sources">Nguồn dữ liệu</button>
 <button data-tab="drafts">Bài viết</button>
 <button data-tab="status">Trạng thái</button>
 </nav>
 
 <section id="search" class="card">
-<h2>Tìm sản phẩm</h2>
-<label>Từ khóa</label>
-<input id="keyword" placeholder="Ví dụ: cáp sạc nhanh, tai nghe bluetooth, quạt sưởi">
-<button class="btn" onclick="searchProducts()">Quét nguồn và tìm</button>
-<p class="small">App kiểm tra các nguồn RSS/Atom đã thêm và lọc sản phẩm trùng.</p>
+<h2>Tìm kiếm sản phẩm và tin mới</h2>
+<p class="small">Quét các nguồn RSS/Atom đã được thêm vào hệ thống.</p>
+<button onclick="searchProducts()">Bắt đầu tìm kiếm</button>
 <div id="results"></div>
 </section>
 
 <section id="sources" class="card hidden">
-<h2>Thêm nguồn dữ liệu</h2>
+<h2>Quản lý nguồn dữ liệu</h2>
 <label>Tên nguồn</label>
-<input id="sname" placeholder="Tên website / cửa hàng">
-<label>Địa chỉ RSS/Atom feed</label>
+<input id="sname" placeholder="Tên website">
+<label>Địa chỉ RSS/Atom</label>
 <input id="surl" placeholder="https://example.com/feed.xml">
-<button class="btn" onclick="addSource()">Thêm và kiểm tra nguồn</button>
-<p class="warning">Dán URL RSS/Atom hoặc product feed hợp lệ. Facebook và sàn thương mại điện tử cần API/feed được cấp quyền; app chưa tự đăng nhập hoặc thu thập mọi nội dung từ các nền tảng đó.</p>
+<button onclick="addSource()">Thêm nguồn</button>
 <div id="sourcesList"></div>
 </section>
 
 <section id="drafts" class="card hidden">
-<h2>Bài viết đã tạo</h2>
-<p class="small">Bạn có thể kiểm tra và chỉnh sửa cả bản tiếng Việt lẫn tiếng Lào trước khi sử dụng.</p>
+<h2>Quản lý bài viết</h2>
+<div class="warning">Kiểm tra nội dung trước khi duyệt. Chỉ đăng lên Facebook sau khi đã tích hợp API Facebook.</div>
 <div id="draftList"></div>
 </section>
 
@@ -82,163 +75,205 @@ label{font-size:13px;font-weight:700}
 <h2>Tình trạng hệ thống</h2>
 <div id="statusText">Đang tải...</div>
 </section>
+
 </main>
 
 <script>
-const $ = id => document.getElementById(id);
+const $=id=>document.getElementById(id);
 
-document.querySelectorAll('nav button').forEach(button => {
-  button.onclick = () => {
-    document.querySelectorAll('nav button').forEach(x => x.classList.remove('on'));
-    button.classList.add('on');
-    document.querySelectorAll('main section').forEach(section => section.classList.add('hidden'));
-    $(button.dataset.tab).classList.remove('hidden');
-    refresh();
-  };
+async function api(path,options={}){
+ const response=await fetch(path,{
+  headers:{'Content-Type':'application/json'},
+  ...options
+ });
+ let data={};
+ try{data=await response.json()}catch(e){}
+ if(!response.ok)throw new Error(data.detail||'Có lỗi xảy ra');
+ return data;
+}
+
+function esc(value){
+ return String(value??'').replace(/[&<>"']/g,c=>({
+ '&':'&amp;','<':'&lt;','>':'&gt;',
+ '"':'&quot;',"'":'&#39;'
+ }[c]));
+}
+
+document.querySelectorAll('nav button').forEach(button=>{
+ button.onclick=()=>{
+  document.querySelectorAll('nav button').forEach(b=>b.classList.remove('on'));
+  button.classList.add('on');
+  document.querySelectorAll('main section').forEach(s=>s.classList.add('hidden'));
+  $(button.dataset.tab).classList.remove('hidden');
+  refresh();
+ };
 });
 
-async function api(path, options = {}) {
-  const response = await fetch(path, {
-    headers: {'Content-Type':'application/json'},
-    ...options
+async function searchProducts(){
+ $('results').innerHTML='Đang quét nguồn dữ liệu...';
+ try{
+  const data=await api('/api/search',{method:'POST'});
+  $('results').innerHTML=`
+   <p class="status">Đã quét xong. Bài viết mới: <b>${Number(data.new_drafts)||0}</b></p>
+   <p>${esc(data.message||'Hoàn thành')}</p>
+   <button onclick="loadDrafts()">Xem các bài viết tìm được</button>`;
+  await refresh();
+ }catch(e){
+  $('results').textContent=e.message;
+ }
+}
+
+async function loadDrafts(){
+ try{
+  const drafts=await api('/api/drafts');
+  renderDrafts(drafts);
+  document.querySelector('[data-tab="drafts"]').click();
+ }catch(e){alert(e.message)}
+}
+
+async function addSource(){
+ const name=$('sname').value.trim();
+ const url=$('surl').value.trim();
+ if(!name||!url){alert('Hãy nhập tên và địa chỉ nguồn');return}
+ try{
+  await api('/api/sources',{
+   method:'POST',
+   body:JSON.stringify({name,url})
   });
-  let data = {};
-  try { data = await response.json(); } catch (_) {}
-  if (!response.ok) throw new Error(data.detail || 'Có lỗi xảy ra');
-  return data;
+  $('sname').value='';
+  $('surl').value='';
+  alert('Đã thêm nguồn thành công');
+  refresh();
+ }catch(e){alert(e.message)}
 }
 
-function esc(value) {
-  return String(value ?? '').replace(/[&<>"']/g, char => ({
-    '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
-  }[char]));
+async function toggleSource(id){
+ try{
+  await api(`/api/sources/${id}/toggle`,{method:'POST'});
+  refresh();
+ }catch(e){alert(e.message)}
 }
 
-async function searchProducts() {
-  $('results').textContent = 'Đang kiểm tra nguồn...';
-  try {
-    const data = await api('/api/search', {
-      method:'POST',
-      body:JSON.stringify({keyword:$('keyword').value})
-    });
-    $('results').innerHTML = `<p><b>Tìm thấy ${data.count} mục</b></p>` +
-      (data.items.map(item => `
-        <div class="item">
-          <b>${esc(item.title)}</b>
-          <p class="small">${esc(item.source_name || 'Nguồn không rõ')} · ${esc(item.published)}</p>
-          <p>${esc(item.summary)}</p>
-          ${item.url ? `<a href="${esc(item.url)}" target="_blank" rel="noopener">Mở nguồn</a><br>` : ''}
-          <button class="btn" onclick="createDraft(${Number(item.id)})">Tạo bài nháp</button>
-        </div>`).join('') || '<p>Chưa có kết quả. Hãy thêm nguồn RSS/Atom trước.</p>');
-  } catch (error) {
-    $('results').textContent = error.message;
-  }
+async function saveDraft(id){
+ try{
+  await api(`/api/drafts/${id}`,{
+   method:'PUT',
+   body:JSON.stringify({
+    title:$(`title-${id}`).value,
+    content:$(`vi-${id}`).value,
+    lao_content:$(`lo-${id}`).value
+   })
+  });
+  alert('Đã lưu nội dung');
+  refresh();
+ }catch(e){alert(e.message)}
 }
 
-async function addSource() {
-  try {
-    const data = await api('/api/sources', {
-      method:'POST',
-      body:JSON.stringify({name:$('sname').value,url:$('surl').value,kind:'rss'})
-    });
-    alert('Đã thêm nguồn. Số mục mới: ' + data.new_items +
-      (data.warning ? '\n' + data.warning : ''));
-    $('sname').value = '';
-    $('surl').value = '';
-    refresh();
-  } catch (error) {
-    alert(error.message);
-  }
+async function translateDraft(id){
+ try{
+  const content=$(`vi-${id}`).value;
+  if(!content.trim()){alert('Nội dung tiếng Việt đang trống');return}
+  const result=await api('/api/translate',{
+   method:'POST',
+   body:JSON.stringify({content})
+  });
+  $(`lo-${id}`).value=result.translated_text;
+  alert('Đã dịch sang tiếng Lào');
+ }catch(e){alert(e.message)}
 }
 
-async function createDraft(productId) {
-  const translate = confirm(
-    'Bạn có muốn dịch bài viết này sang tiếng Lào không?\n\n' +
-    'Chọn OK để bật dịch cho bài này.\nChọn Cancel để giữ nguyên tiếng Việt.'
-  );
-  try {
-    const data = await api('/api/drafts', {
-      method:'POST',
-      body:JSON.stringify({product_id:productId,tone:'Tự nhiên, gần gũi',translate_to_lao:translate})
-    });
-
-    if (data.translation_status === 'success') {
-      alert('Đã tạo bài nháp và dịch sang tiếng Lào thành công.');
-    } else if (data.translation_status.startsWith('failed')) {
-      alert('Đã lưu bài tiếng Việt nhưng dịch tiếng Lào chưa thành công.\n' +
-        data.translation_status);
-    } else {
-      alert('Đã tạo bài nháp tiếng Việt.');
-    }
-    await refresh();
-    document.querySelector('nav button[data-tab="drafts"]').click();
-  } catch (error) {
-    alert(error.message);
-  }
+async function changeStatus(id,status){
+ const labels={
+  approved:'duyệt',
+  rejected:'từ chối',
+  pending:'chuyển về chờ duyệt'
+ };
+ if(!confirm('Bạn muốn '+labels[status]+' bài viết này?'))return;
+ try{
+  await api(`/api/drafts/${id}`,{
+   method:'PUT',
+   body:JSON.stringify({status})
+  });
+  alert('Đã cập nhật trạng thái');
+  refresh();
+ }catch(e){alert(e.message)}
 }
 
-async function saveDraft(id) {
-  const content = $(`vi-${id}`).value;
-  const laoContent = $(`lo-${id}`) ? $(`lo-${id}`).value : '';
-  try {
-    await api(`/api/drafts/${id}`, {
-      method:'PUT',
-      body:JSON.stringify({content,lao_content:laoContent})
-    });
-    alert('Đã lưu nội dung chỉnh sửa.');
-  } catch (error) {
-    alert(error.message);
-  }
+async function deleteDraft(id){
+ if(!confirm('Bạn chắc chắn muốn xóa bài viết này?'))return;
+ try{
+  await api(`/api/drafts/${id}`,{method:'DELETE'});
+  refresh();
+ }catch(e){alert(e.message)}
 }
 
-async function refresh() {
-  try {
-    const [sources, products, drafts, status] = await Promise.all([
-      api('/api/sources'), api('/api/products'), api('/api/drafts'), api('/api/status')
-    ]);
+function renderDrafts(drafts){
+ $('draftList').innerHTML=drafts.map(d=>{
+  return `
+  <div class="item">
+   <p><b>Bài viết #${Number(d.id)}</b></p>
+   <p class="small">Nguồn: ${esc(d.source_name)}
+   · Trạng thái: ${esc(d.status)}</p>
 
-    $('sourcesList').innerHTML = `<h3>Nguồn đã thêm (${sources.length})</h3>` +
-      sources.map(source => `
-        <div class="item">
-          <b>${esc(source.name)}</b>
-          <p class="small">${esc(source.url)} · ${source.active ? 'Đang bật' : 'Tắt'}</p>
-        </div>`).join('');
+   <label>Tiêu đề</label>
+   <input id="title-${d.id}" value="${esc(d.title)}">
 
-    $('draftList').innerHTML = drafts.map(draft => {
-      const translationLabel = draft.translation_status === 'success'
-        ? '<span class="status-ok">Đã dịch tiếng Lào</span>'
-        : draft.translation_status && draft.translation_status.startsWith('failed')
-          ? `<span class="status-bad">Dịch lỗi: ${esc(draft.translation_status)}</span>`
-          : '<span class="small">Chưa yêu cầu dịch</span>';
+   <div class="langbox">
+    <h3>Nội dung tiếng Việt</h3>
+    <textarea id="vi-${d.id}">${esc(d.content)}</textarea>
+   </div>
 
-      return `
-        <div class="item">
-          <p><span class="tag">${esc(draft.status)}</span> · ${translationLabel}</p>
-          <div class="langbox">
-            <h3>Tiếng Việt</h3>
-            <textarea id="vi-${draft.id}">${esc(draft.content)}</textarea>
-          </div>
-          <div class="langbox">
-            <h3>ພາສາລາວ — Tiếng Lào</h3>
-            <textarea id="lo-${draft.id}" placeholder="Chưa có bản dịch tiếng Lào">${esc(draft.lao_content || '')}</textarea>
-          </div>
-          <button class="btn" onclick="saveDraft(${Number(draft.id)})">Lưu chỉnh sửa</button>
-        </div>`;
-    }).join('') || '<p>Chưa có bài nháp.</p>';
+   <div class="langbox">
+    <h3>ພາສາລາວ - Tiếng Lào</h3>
+    <textarea id="lo-${d.id}">${esc(d.lao_content)}</textarea>
+    <button class="secondary" onclick="translateDraft(${Number(d.id)})">Dịch sang tiếng Lào</button>
+   </div>
 
-    $('statusText').innerHTML = `
-      <p>Nguồn: <b>${status.sources}</b></p>
-      <p>Sản phẩm thu thập: <b>${status.products}</b></p>
-      <p>Bài nháp: <b>${status.drafts}</b></p>
-      <p>Tự kiểm tra nguồn mỗi ${status.poll_minutes} phút khi máy chủ đang chạy.</p>
-      <div class="warning">
-        Facebook: ${esc(status.facebook)}<br>
-        Sàn TMĐT: ${esc(status.marketplaces)}<br>
-        Dịch thuật: ${esc(status.translation)}
-      </div>`;
-  } catch (error) {
-    $('statusText').textContent = 'Không kết nối được máy chủ: ' + error.message;
-  }
+   <div class="row">
+    <button onclick="saveDraft(${Number(d.id)})">Lưu chỉnh sửa</button>
+    <button class="success" onclick="changeStatus(${Number(d.id)},'approved')">Duyệt bài</button>
+    <button class="secondary" onclick="changeStatus(${Number(d.id)},'pending')">Chờ duyệt</button>
+    <button class="danger" onclick="changeStatus(${Number(d.id)},'rejected')">Từ chối</button>
+    <button class="danger" onclick="deleteDraft(${Number(d.id)})">Xóa</button>
+   </div>
+  </div>`;
+ }).join('')||'<p>Chưa có bài viết nào.</p>';
+}
+
+async function refresh(){
+ try{
+  const [sources,drafts,status]=await Promise.all([
+   api('/api/sources'),
+   api('/api/drafts'),
+   api('/api/status')
+  ]);
+
+  $('sourcesList').innerHTML=
+   `<h3>Nguồn dữ liệu (${sources.length})</h3>`+
+   sources.map(s=>`
+    <div class="item">
+     <b>${esc(s.name)}</b>
+     <p class="small">${esc(s.url)}</p>
+     <p>${s.active?'Đang bật':'Đang tắt'}</p>
+     <button class="secondary" onclick="toggleSource(${Number(s.id)})">
+      ${s.active?'Tắt nguồn':'Bật nguồn'}
+     </button>
+    </div>`).join('');
+
+  renderDrafts(drafts);
+
+  $('statusText').innerHTML=`
+   <p>Ứng dụng: <b>${esc(status.app)}</b></p>
+   <p>Trạng thái: <b>${esc(status.status)}</b></p>
+   <p>Tổng bài viết: <b>${Number(status.total_drafts)||0}</b></p>
+   <p>Bài chờ duyệt: <b>${Number(status.pending_drafts)||0}</b></p>
+   <p>Bài đã duyệt: <b>${Number(status.approved_drafts)||0}</b></p>
+   <p>Tự động chạy nền:
+   <b>${status.scheduler_running?'Đang chạy':'Chưa chạy'}</b></p>
+  `;
+ }catch(e){
+  $('statusText').textContent='Không kết nối được máy chủ: '+e.message;
+ }
 }
 
 refresh();
